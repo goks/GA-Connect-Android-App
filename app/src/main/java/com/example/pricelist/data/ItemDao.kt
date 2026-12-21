@@ -36,12 +36,11 @@ interface ItemDao {
 
     @Query("UPDATE items SET PriceA = 0, PriceB = 0, PriceC = 0, PurchasePrice = 0")
     suspend fun clearSensitiveFields()
+}
 
-    @Transaction
-    suspend fun updateSensitiveFieldsBatch(updates: List<SensitivePriceUpdate>) {
-        updates.forEach { 
-            updateSensitiveFields(it.masterCode, it.priceA, it.priceB, it.priceC, it.purchasePrice)
-        }
+suspend fun ItemDao.updateSensitiveFieldsBatch(updates: List<SensitivePriceUpdate>) {
+    updates.forEach { 
+        updateSensitiveFields(it.masterCode, it.priceA, it.priceB, it.priceC, it.purchasePrice)
     }
 }
 

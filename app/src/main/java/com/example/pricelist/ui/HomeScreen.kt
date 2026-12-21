@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +59,7 @@ import com.example.pricelist.util.AnalyticsManager
 import com.example.pricelist.util.AppUpdateInfo
 import com.example.pricelist.util.AppUpdateManager
 import com.example.pricelist.util.AppPrefs
+import com.example.pricelist.util.DailySyncScheduler
 import com.example.pricelist.util.NotificationPermissionUtil
 import com.example.pricelist.util.StockAlertStore
 import com.example.pricelist.util.StockChangeChecker
@@ -614,6 +616,16 @@ private fun SettingsDialog(
     var statusText by remember { mutableStateOf<String?>(null) }
     val busy = checking || downloading
 
+    // Daily sync / attendance scheduling settings
+    var dailySyncEnabled by remember { mutableStateOf(AppPrefs.isDailySyncEnabled(context)) }
+    var morningHour by remember { mutableIntStateOf(AppPrefs.getMorningSyncHour(context)) }
+    var morningMinute by remember { mutableIntStateOf(AppPrefs.getMorningSyncMinute(context)) }
+    var attendanceCheckEnabled by remember { mutableStateOf(AppPrefs.isAttendanceCheckEnabled(context)) }
+    var attendanceHour by remember { mutableIntStateOf(AppPrefs.getAttendanceCheckHour(context)) }
+    var attendanceMinute by remember { mutableIntStateOf(AppPrefs.getAttendanceCheckMinute(context)) }
+    var showMorningTimePicker by remember { mutableStateOf(false) }
+    var showAttendanceTimePicker by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = {
             if (!busy) onDismiss()
@@ -658,6 +670,108 @@ private fun SettingsDialog(
                     Text("Show stock", modifier = Modifier.weight(1f))
                     Switch(checked = showStock, onCheckedChange = onStockChange)
                 }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "Automatic daily sync",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        val newValue = !dailySyncEnabled
+                        dailySyncEnabled = newValue
+                        AppPrefs.setDailySyncEnabled(context, newValue)
+                        DailySyncScheduler.scheduleMorningSync(context)
+                    }
+                ) {
+                    Text("Morning auto-sync", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = dailySyncEnabled,
+                        onCheckedChange = { newValue ->
+                            dailySyncEnabled = newValue
+                            AppPrefs.setDailySyncEnabled(context, newValue)
+                            DailySyncScheduler.scheduleMorningSync(context)
+                        }
+                    )
+                }
+
+                if (dailySyncEnabled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { showMorningTimePicker = true }
+                    ) {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sync time", modifier = Modifier.weight(1f))
+                        Text(
+                            DailySyncScheduler.formatTime(morningHour, morningMinute),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (isAdmin) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val newValue = !attendanceCheckEnabled
+                            attendanceCheckEnabled = newValue
+                            AppPrefs.setAttendanceCheckEnabled(context, newValue)
+                            DailySyncScheduler.scheduleAttendanceCheck(context)
+                        }
+                    ) {
+                        Text("Attendance check", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = attendanceCheckEnabled,
+                            onCheckedChange = { newValue ->
+                                attendanceCheckEnabled = newValue
+                                AppPrefs.setAttendanceCheckEnabled(context, newValue)
+                                DailySyncScheduler.scheduleAttendanceCheck(context)
+                            }
+                        )
+                    }
+
+                    if (attendanceCheckEnabled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { showAttendanceTimePicker = true }
+                        ) {
+                            Icon(
+                                Icons.Default.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Attendance time", modifier = Modifier.weight(1f))
+                            Text(
+                                DailySyncScheduler.formatTime(attendanceHour, attendanceMinute),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (isAdmin) {
+                        "Downloads latest item updates, stock changes and attendance every day in the background. Requires internet."
+                    } else {
+                        "Downloads latest item updates and stock changes every day in the background. Requires internet."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 HorizontalDivider()
 
@@ -736,10 +850,78 @@ private fun SettingsDialog(
             }
         }
     )
+
+    // Morning time picker dialog
+    if (showMorningTimePicker) {
+        TimePickerDialog(
+            hour = morningHour,
+            minute = morningMinute,
+            onTimeSelected = { hour, minute ->
+                morningHour = hour
+                morningMinute = minute
+                AppPrefs.setMorningSyncTime(context, hour, minute)
+                // Reschedule daily sync with the new time
+                DailySyncScheduler.scheduleDailySync(context, hour, minute)
+            },
+            onDismiss = { showMorningTimePicker = false }
+        )
+    }
+
+    // Attendance time picker dialog (admin only)
+    if (isAdmin && showAttendanceTimePicker) {
+        TimePickerDialog(
+            hour = attendanceHour,
+            minute = attendanceMinute,
+            onTimeSelected = { hour, minute ->
+                attendanceHour = hour
+                attendanceMinute = minute
+                AppPrefs.setAttendanceCheckTime(context, hour, minute)
+                // Reschedule attendance check with the new time
+                DailySyncScheduler.scheduleAttendanceCheck(context, hour, minute)
+            },
+            onDismiss = { showAttendanceTimePicker = false }
+        )
+    }
 }
-// -----------------------------
-// 🔻 Reusable Composables
-// -----------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimePickerDialog(
+    hour: Int,
+    minute: Int,
+    onTimeSelected: (Int, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val state = rememberTimePickerState(
+        initialHour = hour,
+        initialMinute = minute,
+        is24Hour = false
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Select time") },
+        text = {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TimePicker(state = state)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onTimeSelected(state.hour, state.minute)
+                onDismiss()
+            }) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemCard(
