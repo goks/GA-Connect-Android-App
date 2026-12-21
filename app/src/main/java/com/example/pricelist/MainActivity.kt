@@ -12,6 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.example.pricelist.ui.theme.PriceListTheme
 import com.example.pricelist.util.AnalyticsManager
+import com.example.pricelist.util.DailySyncScheduler
 
 class MainActivity : ComponentActivity() {
     private var openStockAlerts: Boolean = false
@@ -22,6 +23,9 @@ class MainActivity : ComponentActivity() {
         // Initialize Analytics
         AnalyticsManager.initialize(this)
         AnalyticsManager.logSessionStart(this)
+
+        // Schedule daily morning sync + attendance check (WorkManager)
+        DailySyncScheduler.rescheduleAll(this)
 
         // Request notification permission if needed
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

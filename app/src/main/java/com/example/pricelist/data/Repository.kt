@@ -15,6 +15,12 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.tasks.await
 import java.io.File
 
+data class SyncResult(
+    val updatedItems: Int = 0,
+    val newItems: Int = 0,
+    val deletedItems: Int = 0
+)
+
 class Repository(
     private val dao: ItemDao
 ) {
@@ -26,7 +32,7 @@ class Repository(
     /**
      * Sync Firestore → Room and download images **only if they are not already cached**.
      */
-    suspend fun sync(context: Context, isAdmin: Boolean) {
+    suspend fun sync(context: Context, isAdmin: Boolean): SyncResult {
         val lastSync = AppPrefs.getLastSyncTime(context)
         val imageDir = File(context.filesDir, "images").apply { mkdirs() }
 
@@ -92,6 +98,7 @@ class Repository(
         }
         // 4️⃣ Add new items that are in Firestore but not in Room
         val itemsToAdd = allActiveMasterCodes.subtract(localMasterCodes)
+        var addedCount = 0
         if (itemsToAdd.isNotEmpty()) {
             Log.d("Repository", "Fetching ${itemsToAdd.size} new items from Firestore in parallel")
             val chunks = itemsToAdd.chunked(30) // Optimized chunk size
@@ -122,8 +129,14 @@ class Repository(
                 }.awaitAll().flatten()
             }
             dao.insertAll(newItems)
+            addedCount = newItems.size
             Log.d("Repository", "Inserted ${newItems.size} new items")
         }
+        return SyncResult(
+            updatedItems = updatedItems.size,
+            newItems = addedCount,
+            deletedItems = itemsToDelete.size
+        )
     }
 
     /**
