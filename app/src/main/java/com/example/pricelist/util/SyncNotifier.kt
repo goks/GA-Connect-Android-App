@@ -57,7 +57,8 @@ object SyncNotifier {
             channelId = CHANNEL_ATTENDANCE_CHECK,
             notificationId = NOTIFICATION_ID_ATTENDANCE,
             title = "Attendance Check",
-            message = message
+            message = message,
+            openAttendance = true
         )
     }
 
@@ -66,7 +67,8 @@ object SyncNotifier {
         channelId: String,
         notificationId: Int,
         title: String,
-        message: String
+        message: String,
+        openAttendance: Boolean = false
     ) {
         if (!NotificationPermissionUtil.checkNotificationPermission(context)) return
 
@@ -74,6 +76,9 @@ object SyncNotifier {
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            if (openAttendance) {
+                putExtra(MainActivity.EXTRA_OPEN_ATTENDANCE, true)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
