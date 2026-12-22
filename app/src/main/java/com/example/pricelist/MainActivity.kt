@@ -20,6 +20,9 @@ import com.example.pricelist.util.DailySyncScheduler
 class MainActivity : ComponentActivity() {
     private var openStockAlerts: Boolean = false
     private var openAttendance: Boolean = false
+    private var highlightMasterCode: String? = null
+    private var openRoute: String? = null
+    private var focusSearch: Boolean = false
     private var attendanceRequest by mutableIntStateOf(0)
     private var stockAlertsRequest by mutableIntStateOf(0)
 
@@ -43,6 +46,9 @@ class MainActivity : ComponentActivity() {
 
         openStockAlerts = intent?.getBooleanExtra(EXTRA_OPEN_STOCK_ALERTS, false) == true
         openAttendance = intent?.getBooleanExtra(EXTRA_OPEN_ATTENDANCE, false) == true
+        highlightMasterCode = intent?.getStringExtra(EXTRA_HIGHLIGHT_MASTER_CODE)
+        openRoute = intent?.getStringExtra(EXTRA_OPEN_ROUTE)
+        focusSearch = intent?.getBooleanExtra(EXTRA_FOCUS_SEARCH, false) == true
 
         setContent {
             PriceListTheme {
@@ -54,7 +60,10 @@ class MainActivity : ComponentActivity() {
                         startStockAlerts = openStockAlerts,
                         startAttendance = openAttendance,
                         attendanceRequest = attendanceRequest,
-                        stockAlertsRequest = stockAlertsRequest
+                        stockAlertsRequest = stockAlertsRequest,
+                        highlightMasterCode = highlightMasterCode,
+                        startRoute = openRoute,
+                        focusSearch = focusSearch
                     )
                 }
             }
@@ -73,5 +82,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_STOCK_ALERTS = "open_stock_alerts"
         const val EXTRA_OPEN_ATTENDANCE = "open_attendance"
+        const val EXTRA_HIGHLIGHT_MASTER_CODE = "highlight_master_code"
+        const val EXTRA_OPEN_ROUTE = "open_route"
+        const val EXTRA_FOCUS_SEARCH = "focus_search"
     }
 }

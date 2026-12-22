@@ -10,12 +10,14 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,20 +30,30 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +82,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.ktx.Firebase
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.ktx.storage
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.io.File
@@ -79,11 +92,17 @@ import java.util.Locale
 
 const val ROUTE_BROCHURES = "brochures"
 private const val ADMIN_EMAIL = "gokulav2@gmail.com"
+// Header items (search/filter block + sync prompt block) that precede the item list.
+private const val HOME_ITEMS_START_INDEX = 2
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-fun HomeScreen(navController: NavController, highlightMasterCode: String? = null) {
+fun HomeScreen(
+    navController: NavController,
+    highlightMasterCode: String? = null,
+    focusSearch: Boolean = false
+) {
     val context = LocalContext.current
     val viewModel: ItemViewModel = viewModel(factory = ItemViewModelFactory(context))
     val items by viewModel.itemsFlow.collectAsState()
@@ -144,31 +163,42 @@ fun HomeScreen(navController: NavController, highlightMasterCode: String? = null
     // For scrolling/highlighting
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     // --- Scroll to Top Button State ---
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 10 }
     }
 
-    var hasAutoScrolled by remember { mutableStateOf(false) }
+    var hasAutoScrolled by remember(highlightMasterCode) { mutableStateOf(false) }
+    var hasRequestedSearchFocus by remember(focusSearch) { mutableStateOf(false) }
     // Remove animation state
     var redrawTrigger by remember { mutableIntStateOf(0) }
     // Auto-sync guard to avoid multiple automatic sync attempts
     var autoSyncStarted by remember { mutableStateOf(false) }
 
-    // Auto-scroll logic without animation
-    LaunchedEffect(highlightMasterCode, items) {
-        if (highlightMasterCode != null && !hasAutoScrolled) {
-            val idx = items.indexOfFirst { it.MasterCode == highlightMasterCode }
-            if (idx >= 0) {
-                coroutineScope.launch {
-                    listState.animateScrollToItem(idx)
-                    hasAutoScrolled = true
+    LaunchedEffect(highlightMasterCode, filteredItems) {
+        val code = highlightMasterCode ?: return@LaunchedEffect
+        if (hasAutoScrolled) return@LaunchedEffect
+        val idx = filteredItems.indexOfFirst { it.MasterCode == code }
+        if (idx < 0) return@LaunchedEffect
+        val targetIndex = idx + HOME_ITEMS_START_INDEX
+        snapshotFlow { listState.layoutInfo.totalItemsCount }
+            .first { it > targetIndex }
+        listState.animateScrollToItem(targetIndex)
+        hasAutoScrolled = true
+    }
+
+    LaunchedEffect(focusSearch) {
+        if (focusSearch && !hasRequestedSearchFocus) {
+            snapshotFlow { listState.layoutInfo.totalItemsCount }
+                .first { it > 0 }
+            runCatching { searchFocusRequester.requestFocus() }
+                .onSuccess {
+                    withFrameNanos { }
+                    keyboardController?.show()
+                    hasRequestedSearchFocus = true
                 }
-            }
-        }
-        // Reset auto-scroll if highlightMasterCode changes
-        if (highlightMasterCode == null) {
-            hasAutoScrolled = false
         }
     }
 
@@ -313,7 +343,9 @@ fun HomeScreen(navController: NavController, highlightMasterCode: String? = null
                                 }
                             }
                         } else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
                     )
 
                     if (groups.isNotEmpty()) {
@@ -598,7 +630,7 @@ fun HomeScreen(navController: NavController, highlightMasterCode: String? = null
 }
 
 @Composable
-private fun SettingsDialog(
+fun SettingsDialog(
     isAdmin: Boolean,
     showMultiplePrices: Boolean,
     onMultiplePricesChange: (Boolean) -> Unit,

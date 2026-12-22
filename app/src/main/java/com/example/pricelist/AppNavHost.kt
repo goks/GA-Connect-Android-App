@@ -1,5 +1,8 @@
 package com.example.pricelist
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -12,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.NavHost
@@ -38,10 +42,15 @@ fun AppNavHost(
     startStockAlerts: Boolean = false,
     startAttendance: Boolean = false,
     attendanceRequest: Int = 0,
-    stockAlertsRequest: Int = 0
+    stockAlertsRequest: Int = 0,
+    highlightMasterCode: String? = null,
+    startRoute: String? = null,
+    focusSearch: Boolean = false
 ) {
     val navController = rememberNavController()
     val auth = FirebaseAuth.getInstance()
+    val appContext = LocalContext.current
+    val finishIfRoot: () -> Unit = { (appContext as? Activity)?.finish() }
 
     // Automatic Blacklist Check
     DisposableEffect(auth.currentUser) {
@@ -76,10 +85,18 @@ fun AppNavHost(
             listener?.remove()
         }
     }
+    val startRoutePath = startRoute?.substringBefore("?")?.takeIf { it.isNotBlank() }
+    val initialAdminTab = startRoute
+        ?.takeIf { it.startsWith("$ROUTE_ADMIN?tab=") }
+        ?.substringAfter("tab=")
+        ?.substringBefore("&")
+        ?.toIntOrNull()
+
     val startDestination = when {
         auth.currentUser == null -> "login"
         startStockAlerts -> "stock_alerts"
         startAttendance -> ROUTE_ATTENDANCE_GATE
+        startRoutePath != null -> startRoutePath
         else -> "home"
     }
 
@@ -129,7 +146,15 @@ fun AppNavHost(
                 }
             }
         }
-        composable("login") { LoginScreen(navController) }
+        composable("login") {
+            LoginScreen(
+                navController = navController,
+                onLoggedIn = {
+                    appContext.startActivity(Intent(appContext, HomeActivity::class.java))
+                    finishIfRoot()
+                }
+            )
+        }
         composable("home?highlightMasterCode={highlightMasterCode}",
             arguments = listOf(
                 navArgument("highlightMasterCode") {
@@ -138,17 +163,22 @@ fun AppNavHost(
                 }
             )
         ) { backStackEntry ->
-            val highlightMasterCode = backStackEntry.arguments?.getString("highlightMasterCode")
-            HomeScreen(navController, highlightMasterCode)
+            val routeHighlight = backStackEntry.arguments?.getString("highlightMasterCode")
+            HomeScreen(
+                navController = navController,
+                highlightMasterCode = routeHighlight ?: highlightMasterCode,
+                focusSearch = focusSearch && routeHighlight.isNullOrBlank() &&
+                    startRoute.isNullOrBlank()
+            )
         }
         composable("stock_alerts") {
             StockAlertsScreen(onBack = { masterCode ->
                 if (masterCode != null) {
-                    navController.navigate("home?highlightMasterCode=$masterCode") {
+                    navController.navigate("home?highlightMasterCode=${Uri.encode(masterCode)}") {
                         popUpTo("stock_alerts") { inclusive = true }
                     }
-                } else {
-                    navController.popBackStack()
+                } else if (!navController.popBackStack()) {
+                    finishIfRoot()
                 }
             })
         }
@@ -162,18 +192,27 @@ fun AppNavHost(
             )
         ) { backStackEntry ->
             val tabStr = backStackEntry.arguments?.getString("tab")
-            val initialTab = tabStr?.toIntOrNull() ?: 0
-            AdminScreen(onBack = { navController.popBackStack() }, initialTab = initialTab)
+            val initialTab = tabStr?.toIntOrNull() ?: initialAdminTab ?: 0
+            AdminScreen(
+                onBack = { if (!navController.popBackStack()) finishIfRoot() },
+                initialTab = initialTab
+            )
         }
         composable(ROUTE_ADMIN) {
-            AdminScreen(onBack = { navController.popBackStack() }, initialTab = 0)
+            AdminScreen(
+                onBack = { if (!navController.popBackStack()) finishIfRoot() },
+                initialTab = initialAdminTab ?: 0
+            )
         }
-        addBrochureRoute(navController) // ✅ Attach brochure screen
+        addBrochureRoute(navController, finishIfRoot)
     }
 }
 
-fun NavGraphBuilder.addBrochureRoute(nav: NavController) {
+fun NavGraphBuilder.addBrochureRoute(
+    nav: NavController,
+    onBackAtRoot: () -> Unit = {}
+) {
     composable(ROUTE_BROCHURES) {
-        BrochureScreen(onBack = { nav.popBackStack() })
+        BrochureScreen(onBack = { if (!nav.popBackStack()) onBackAtRoot() })
     }
 }
