@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
+import com.google.firebase.auth.FirebaseAuth
 
 class SplashActivity : AppCompatActivity() {
 
@@ -12,9 +13,14 @@ class SplashActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash) // Optional splash layout with logo
 
-        // Wait briefly (e.g. 800ms) then transition to MainActivity
+        // Wait briefly (e.g. 800ms) then transition to home (if signed in) or login
         Handler(Looper.getMainLooper()).postDelayed({
-            val intent = Intent(this, MainActivity::class.java) // Replace with LoginActivity if needed
+            val target = if (FirebaseAuth.getInstance().currentUser != null) {
+                HomeActivity::class.java
+            } else {
+                MainActivity::class.java
+            }
+            val intent = Intent(this, target)
             startActivity(intent)
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             finish()

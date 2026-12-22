@@ -33,6 +33,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.example.pricelist.util.AttendanceLocalStore
+import com.example.pricelist.util.AuthSession
 import com.example.pricelist.util.CachedDevice
 import com.example.pricelist.util.CachedRecord
 import com.example.pricelist.util.CachedStaff
@@ -828,7 +829,7 @@ fun AdminScreen(onBack: () -> Unit, initialTab: Int = 0) {
 
     LaunchedEffect(Unit) {
         val user = auth.currentUser
-        allowed = user?.email.equals(ADMIN_EMAIL, ignoreCase = true)
+        allowed = user != null && AuthSession.isAdmin(user)
         if (allowed && user != null) {
             db.collection("users").document(user.uid).set(
                 mapOf(

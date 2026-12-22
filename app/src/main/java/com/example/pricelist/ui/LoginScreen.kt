@@ -49,7 +49,15 @@ private const val ADMIN_EMAIL = "gokulav2@gmail.com"
 /*------------------------------------------------------------*/
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun LoginScreen(navController: NavController) {
+fun LoginScreen(
+    navController: NavController,
+    onLoggedIn: () -> Unit = {
+        navController.navigate("home") {
+            popUpTo("login") { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+) {
     val context = LocalContext.current
     val clientId = stringResource(R.string.default_web_client_id)
     val gClient = remember {
@@ -94,7 +102,7 @@ fun LoginScreen(navController: NavController) {
                             context = context,
                             user = user,
                             fusedClient = fusedClient,
-                            navController = navController,
+                            onLoggedIn = onLoggedIn,
                             onDenied = { msg ->
                                 errorText = msg
                                 loading = false
@@ -310,7 +318,7 @@ private fun handleUserLogin(
     context      : Context,
     user         : FirebaseUser,
     fusedClient  : FusedLocationProviderClient,
-    navController: NavController,
+    onLoggedIn   : () -> Unit,
     onDenied     : (String) -> Unit
 ) {
     val db        = FirebaseFirestore.getInstance()
@@ -340,10 +348,10 @@ private fun handleUserLogin(
                 loc?.let {
                     baseUpdate["location"] = mapOf("lat" to it.latitude, "lng" to it.longitude)
                 }
-                writeAndRoute(snap, userDoc, baseUpdate, navController, onDenied)
+                writeAndRoute(snap, userDoc, baseUpdate, onLoggedIn, onDenied)
             }
         } else {
-            writeAndRoute(snap, userDoc, baseUpdate, navController, onDenied)
+            writeAndRoute(snap, userDoc, baseUpdate, onLoggedIn, onDenied)
         }
     }.addOnFailureListener {
         onDenied("Login failed: ${it.message}")
@@ -355,7 +363,7 @@ private fun writeAndRoute(
     snap: DocumentSnapshot,
     userDoc: DocumentReference,
     update: Map<String, Any>,
-    navController: NavController,
+    onLoggedIn: () -> Unit,
     onDenied: (String) -> Unit
 ) {
     val alreadyExists = snap.exists()
@@ -375,10 +383,7 @@ private fun writeAndRoute(
             // ✅ Only update other metadata
             userDoc.set(routedUpdate, SetOptions.merge())
                 .addOnSuccessListener {
-                    navController.navigate("home") {
-                        popUpTo("login") { inclusive = true }
-                        launchSingleTop = true
-                    }
+                    onLoggedIn()
                 }
                 .addOnFailureListener {
                     onDenied("Failed to update user info.")
@@ -407,10 +412,7 @@ private fun writeAndRoute(
             userDoc.set(newUserData)
                 .addOnSuccessListener {
                     if (isAdmin) {
-                        navController.navigate("home") {
-                            popUpTo("login") { inclusive = true }
-                            launchSingleTop = true
-                        }
+                        onLoggedIn()
                     } else {
                         onDenied("Access denied – awaiting admin approval.")
                     }
